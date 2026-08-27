@@ -254,6 +254,11 @@ async function verifyLoginParams(value) {
     typeof value.pubId === 'string';
   if (!complete) return { verified: false, legacy: true };
   if (value.sigAlg !== 'ed25519') throw new Error(t.sigFail);
+  // Non-Secure-Context origins (e.g. http://192.168.x.x:3443) have no
+  // crypto.subtle, so WebCrypto verification is impossible here. That is an
+  // environment limitation, NOT tampering: degrade silently to the compatible
+  // login path instead of throwing sigFail and locking the page.
+  if (!crypto?.subtle?.importKey) return { verified: false, legacy: true, unavailable: true };
   let keyRes;
   try {
     keyRes = await fetch('/remote/server-signing-key', { cache: 'no-store' });
@@ -402,7 +407,7 @@ function loadParams() {
       }
       try {
         const integrity = await verifyLoginParams(nextParams);
-        if (integrity.legacy) showError(t.sigUnavailable);
+        if (integrity.legacy && !integrity.unavailable) showError(t.sigUnavailable);
       } catch (err) {
         params = null;
         loadFailed = true;

@@ -8,8 +8,9 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Tests directly import src/*.ts and require Node 22.6+ type stripping.
-    # The published runtime remains compatible with Node >=20.
+    # Tests directly import src/*.ts and rely on Node type stripping. The
+    # flag-free runtime support landed in Node 22.18+; 22.6–22.17 needed
+    # --experimental-strip-types. The published runtime stays >=20.19.0.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -66,3 +66,18 @@ test('registration body and frame decode failures remain best-effort after seq b
   assert.match(login, /device registration control frame failed/);
   assert.match(login, /seqS2cNext: s2cConsumedByReg \? seqS2cNext \+ 1 : seqS2cNext/);
 });
+
+test('non-Secure-Context WebCrypto absence degrades login-param verification silently', () => {
+  // The guard must live in both the source and the built bundle (i.e. the
+  // change was actually built, not just edited in src/).
+  const probe = 'crypto?.subtle?.importKey';
+  assert.match(login, new RegExp(probe.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(bundle, new RegExp(probe.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  // The degrade path returns the legacy marker plus unavailable, and must not
+  // throw sigFail (which would lock the login page on plain-HTTP origins).
+  assert.match(login, /\{ verified: false, legacy: true, unavailable: true \}/);
+  // Caller: HTTP non-Secure-Context degrade must be silent — do not show the
+  // "gateway has no signature" notice, which only fits the real no-signature
+  // gateway scenario.
+  assert.match(login, /if \(integrity\.legacy && !integrity\.unavailable\) showError\(t\.sigUnavailable\)/);
+});

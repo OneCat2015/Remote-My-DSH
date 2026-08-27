@@ -2,6 +2,39 @@
 
 本项目的所有显著变更都会记录在此文件中。
 
+### 本批次：非 Secure Context 登录参数验签降级（2026-08-26）｜⏳ 未同步
+
+修复浏览器端登录页被锁死 bug：默认远程访问路径是「HTTP + 局域网 IP」（如 `http://192.168.31.156:3443`），该源不是 Secure Context，`crypto.subtle` 为 undefined，`verifyLoginParams()` 的 WebCrypto 验签裸调用抛 TypeError 被外层 catch 捕获后误抛 `t.sigFail`（「登录参数校验失败，连接可能被篡改或网络异常，已中止登录。」），登录页稳定锁死。服务端签名本身正确（Node 侧验签通过），问题纯在浏览器端。
+
+#### Changed
+
+- **`src/web/login.js`**：
+  - `verifyLoginParams()` 在 `sigAlg !== 'ed25519'` 检查之后、`fetch('/remote/server-signing-key')` 之前新增能力探测：`if (!crypto?.subtle?.importKey) return { verified: false, legacy: true, unavailable: true };`——「环境不支持」≠「被篡改」，非 Secure Context 下静默降级走兼容登录路径，不抛 sigFail。WebCrypto 存在且验签结果 false 仍 `throw new Error(t.sigFail)`（真被篡改，语义不变）；complete 判断、sigAlg 检查、fetch 失败、JSON 解析失败等其余路径逻辑保持现状。
+  - `loadParams()` 调用处由 `if (integrity.legacy) showError(t.sigUnavailable);` 改为 `if (integrity.legacy && !integrity.unavailable) showError(t.sigUnavailable);`——HTTP 非 Secure Context 降级**静默**（登录页正常可登录，不弹「当前网关未提供登录参数签名」误导提示）；该提示仅保留给「网关真没签名」的正常场景（HTTPS/其余路径语义不变）。
+  - 未改动任何服务端签名逻辑（`src/server/signing-key.ts`、`src/auth/login.ts`、`src/index.ts` 均未触碰）。
+- **`tests/login-page.test.js`**：新增回归断言「non-Secure-Context WebCrypto absence degrades login-param verification silently」——`src/web/login.js` 与构建产物 `lib/web/login.bundle.js` 均包含 `crypto?.subtle?.importKey` 探测；源文件含 `{ verified: false, legacy: true, unavailable: true }` 降级返回；调用处含 `if (integrity.legacy && !integrity.unavailable) showError(t.sigUnavailable)` 静默门控。
+
+#### Verification
+
+- `npm run build`：通过，重新生成 `lib/web/login.bundle.js`（74.6kb），已含探测与 `legacy&&!r.unavailable&&…sigUnavailable` 门控（grep 实测确认，证明改动已进构建产物）。
+- `npm test`：**324/325**（19 套件，1 skipped）通过；`tests/login-page.test.js` 8/8 通过（含新回归用例）。
+
+（来源：bug fix 派发。根因已用 headless Chrome 实测确认——访问 `http://192.168.31.156:3443/login` 稳定显示 sigFail，`http://127.0.0.1:3443/login`（Secure Context）正常。被否决方案：noble 纯 JS ed25519 浏览器验签（需打入 login bundle、改动面大，留作可选后续）、改动服务端签名逻辑、非 Secure Context 下直接关闭签名校验开关。）
+
+### 本批次：DSH 0.1.1-rc.2 契约审查 + 批次 A 工程修复（2026-08-26）｜⏳ 未同步
+
+#### Added
+
+- **`tests/package.test.js`**：新增「runtime engines, dependencies, and client export shape」元数据断言块——`engines.node === '>=20.19.0'`、`peerDependencies['@deepseek-ai/cordis'] === '^4.0.1'`、dependencies 的 schemastery `^3.18.1` 与 @noble 三件套 `^2.3.0`、`version` 语义化格式、`bin['remote-my-dsh']`、`files` 含 `lib`、`exports['./client']` 的 types/default 双条件。
+
+#### Changed
+
+- **`package.json`**：`engines.node` `>=20` → `>=20.19.0`（与 @noble/ciphers、@noble/curves、@noble/hashes 2.3.0 的 engines 对齐）；`exports["./client"]` 补 `types` 条件 `./lib/client/index.d.ts`（对齐 DSH 生态惯例，如 `@deepseek-ai/dsh-client-runtime` 的 `./client` 即 types+default 双条件），`default` 保持 `./lib/client.js`。
+- **`src/server/seam.ts`**：删除过时硬编码 `export const DSH_VERSION = '0.1.0-rc.6'`（全仓仅此一处、无版本比较逻辑），seam-probe 失败文案改为中性措辞 `incompatible with the installed DSH host (seam-probe: ...)`，避免误导排障。未把版本号改成新基线——DSH 升级（批次 B）由用户执行，本批次只去硬编码。
+- **`.github/workflows/ci.yml`**：源码测试注释由「Node 22.6+ type stripping」精确化为「flag-free 需 22.18+，22.6–22.17 需 `--experimental-strip-types`」，发布运行时声明 `>=20` → `>=20.19.0`。
+
+（来源：DSH 0.1.1-rc.2 契约对齐三角度审查（archive/DSH_RC2_CONTRACT_AUDIT_2026-08-26.md）批次 A——P1 engines 漂移、P2 seam 文案过时与 package.test 盲区、P3 ci 注释与 exports types。审查与修复均为 Sub Agent 派发，主 Agent 复核；未触碰业务逻辑与依赖版本。**基线修正**：审查报告引用的「基线 316/317」为旧值（对应 `046dd688` 之后、早于两个未提交批次），当前 HEAD 真实基线 324/323（1 skipped），本批次后 325/324（1 skipped）。批次 B（DSH 升级部署，live 操作留用户）与批次 C（工程卫生）未实施。）
+
 ### 本批次：v0.1.1 发布（2026-08-22）｜⏳ 未同步
 
 #### Changed
