@@ -2,6 +2,16 @@
 
 本项目的所有显著变更都会记录在此文件中。
 
+### 本批次：v0.1.2 发布（2026-08-28）｜⏳ 未同步
+
+#### Changed
+
+- **`package.json` / `package-lock.json`**：版本 `0.1.1` → `0.1.2`（lock 顺带从残留的 `0.1.0` 修正对齐）。
+- **发布内容**：v0.1.2 聚合 v0.1.1 之后的 4 个提交——CI Node 24 发布运行环境（`a47b0cb`）、非 Secure Context 登录参数验签降级（`c2fdd2d`）、登录参数验签失败分级补完 + 测试质量门修复（`3f3f026`）——即 GitHub Release 文案「bug 修复与版本适配」。
+- **发布方式**：推送 `v0.1.2` tag 触发 `release.yml`（Trusted Publishing/OIDC）自动 `npm publish --provenance`；GitHub Release 由 `gh release create` 正式发布（非 Draft）。
+
+（来源：用户要求发布 v0.1.2 tag + 正式 GitHub Release。版本号与 tag 变更，不改业务代码。）
+
 ### 本批次：验签失败分级补完 + 测试质量门修复（2026-08-27）｜✅ 已同步
 
 复盘 `c2fdd2d`（非 Secure Context 登录参数验签降级）发现四个缺口并补完：**W1** 失败分级只探测了 `crypto.subtle` 存在性，未分级 Ed25519 算法支持性——Chromium <137 / Firefox <129 / Safari ≤16 的浏览器有 `crypto.subtle` 但不支持 WebCrypto Ed25519，`importKey` 抛 `NotSupportedError` 仍被 catch 改写成「被篡改」锁死登录（同款故障模型活在 HTTPS 主路径）；**W2** 静默降级零诊断输出；**W3** 回归测试仍是静态字符串断言；**W4** 教训未落成工程约束。同时发现并修复 P1 质量门缺陷：`tests/login-page.test.js`（含 sigFail 修复的回归断言）、`tests/integrity.test.js`（签名功能契约）、`tests/listener.test.js` 均未登记进 `tests/index.js`，`npm test`/CI 从未运行过它们。
