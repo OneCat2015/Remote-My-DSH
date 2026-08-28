@@ -44,6 +44,16 @@ describe('integrity primitives', () => {
     }
   });
 
+  test('canonicalLoginParams emits the shared byte-exact literal (client lock in login-integrity.test.js)', () => {
+    // Both sides must produce the exact same bytes or every signature
+    // verification would fail in the field; the client-side test pins the
+    // same literal against src/web/login-integrity.js.
+    assert.equal(
+      canonicalLoginParams(loginParams).toString('utf8'),
+      '{"v":1,"salt":"c2FsdA","challenge":"Y2hhbGxlbmdl","preSessionId":"pre-session-1","serverPub":"server-public-key","cryptoOff":false,"iterations":100000}',
+    );
+  });
+
   test('signing public identity remains stable across loadOrCreateSigningKey', () => {
     const dir = tmpdir();
     try {

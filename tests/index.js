@@ -40,3 +40,10 @@ import './transport-refresh.test.js';
 import './device-refresh-client.test.js';
 import './session.test.js';
 import './randomuuid-shim.test.js';
+// Registered 2026-08-27: these suites predate this line but were never added
+// here, so `npm test`/CI never ran them (login-page holds the sigFail-degrade
+// regression, integrity holds the login-param signature contract).
+import './login-page.test.js';
+import './integrity.test.js';
+import './listener.test.js';
+import './login-integrity.test.js';

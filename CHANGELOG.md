@@ -2,6 +2,41 @@
 
 本项目的所有显著变更都会记录在此文件中。
 
+### 本批次：验签失败分级补完 + 测试质量门修复（2026-08-27）｜✅ 已同步
+
+复盘 `c2fdd2d`（非 Secure Context 登录参数验签降级）发现四个缺口并补完：**W1** 失败分级只探测了 `crypto.subtle` 存在性，未分级 Ed25519 算法支持性——Chromium <137 / Firefox <129 / Safari ≤16 的浏览器有 `crypto.subtle` 但不支持 WebCrypto Ed25519，`importKey` 抛 `NotSupportedError` 仍被 catch 改写成「被篡改」锁死登录（同款故障模型活在 HTTPS 主路径）；**W2** 静默降级零诊断输出；**W3** 回归测试仍是静态字符串断言；**W4** 教训未落成工程约束。同时发现并修复 P1 质量门缺陷：`tests/login-page.test.js`（含 sigFail 修复的回归断言）、`tests/integrity.test.js`（签名功能契约）、`tests/listener.test.js` 均未登记进 `tests/index.js`，`npm test`/CI 从未运行过它们。
+
+#### Added
+
+- **`src/web/login-integrity.js`**：从 `login.js` 原样搬移 `canonicalLoginParams`/`b64ToBytes`/`verifyLoginParams` 并升级失败分级（模块无本地化文案，错误以 `.code` 类型化抛出，i18n 归 `login.js`）。三分支失败模型：
+  - **环境不支持** → `{ verified:false, legacy:true, unavailable:true }` + `console.info('[remote-my-dsh] …')`：探测条件扩为 `!crypto?.subtle?.importKey || typeof TextEncoder === 'undefined'`（W2 诊断日志）；`importKey` 抛 `DOMException NotSupportedError`（浏览器无 Ed25519 算法）同样降级（W1 核心）。
+  - **旧网关兼容** → `{ verified:false, legacy:true }`：签名三字段缺失、公钥端点 fetch 失败/非 ok（语义不变）。
+  - **真篡改** → `throw` 带 `.code = SIG_TAMPER`（`'REMOTE_SIG_TAMPER'`）：verify 返回 false、keyData JSON 解析失败、pubId 不匹配、签名 Base64 非法、sigAlg 非 ed25519、SPKI 损坏（`DataError`）等一切非「可证明环境限制」的失败——fail-closed，攻击者不能靠构造异常把验签打回降级态；`importKey` 成功后的 verify 抛异常也不视为能力缺口（算法支持已被证明）。
+  - canonical 七字段顺序与两处归一（`cryptoOff === true`、`Number(iterations)`）字节级未动，对齐 `signing-key.ts`。
+- **`tests/login-integrity.test.js`**（12 例）：Node 内直跑真实模块的分支矩阵——noble ed25519 固定种子 fixture（SPKI DER 常量前缀 `302a300506032b6570032100` + 32 字节公钥装 PEM，签名模块顶层预计算避开 stub）、stub `globalThis.crypto`/`fetch`/`console.info` 逐分支驱动：正常验签、六字段逐个篡改 SIG_TAMPER、pubId 不匹配/非法 Base64/verify false/DataError/垃圾 PEM/坏 JSON → SIG_TAMPER、缺 subtle/全局无 crypto/NotSupportedError → unavailable+1 条 console.info（W1 回归锁）、三字段缺失/端点失败 → legacy；客户端 `canonicalLoginParams` 输出锁定到硬编码字节字面量。
+
+#### Changed
+
+- **`src/web/login.js`**：删除被搬的三个函数，改 import（esbuild 自动内联进 login bundle，构建脚本零改动）；`loadParams()` catch 错误映射由 `err.message === t.sigFail`（字符串比对）改为 `err.code === SIG_TAMPER`（类型化判定）；`legacy && !unavailable` 静默门控不变。I18N 词典、fingerprint 区块、其余不动。
+- **`tests/index.js`**：补登记 `login-page.test.js` / `integrity.test.js` / `listener.test.js` / `login-integrity.test.js`——前三者创建以来从未进入 `npm test` 与 CI 的执行范围（本次事故的回归断言此前不在质量门内）。
+- **`tests/login-page.test.js`**：验签降级断言目标适配拆分——probe/降级对象/NotSupportedError 分支断言指向 `login-integrity.js` 源与 bundle，静默门控与 `SIG_TAMPER` 映射断言指向 `login.js`。
+- **`tests/integrity.test.js`**：服务端 `canonicalLoginParams` 锁定到与客户端测试相同的字节字面量——双端 canonical 对齐从「注释软约束」变成双向强制断言。
+- **`AGENTS.md`**：关键约束新增「浏览器端代码不得假设 Secure Context」条目（能力探测 + 显式降级 + 双分支；附注历史踩坑 randomUUID、crypto.subtle×2）。
+
+#### 文档
+
+- `archive/REMOTE_SIGFAIL_INCIDENT_2026-08-27.md` §7.1 校注：noble「不新增任何依赖」精确化为「不新增包依赖，但 ed25519 模块当前未内联（现有 bundle 只含 nist/P-256），增量约 +15KB」。
+- `REMOTE_PARAMS_INTEGRITY_PLAN.md` 新增 §3.4「失败分级契约（2026-08-27 修订）」，与 `login-integrity.js` 三分支语义一致。
+- noble 单路径验签口径收敛：不新增包依赖但 bundle 增量约 15KB；HTTP 下安全增益≈0（公钥同通道下载、无 pinning，防不住主动中间人），定位为工程一致性优化，留后续独立批次（本批次保持 WebCrypto 双模式分级）。
+
+#### Verification
+
+- `npm test`：**353 pass / 1 skipped（354 用例，21 套件）**，其中 listener/integrity/login-page 三套件为登记后首次进入全量运行，全部通过。
+- `npm run test:protocol`：41/41；`npm run pack:smoke`：通过（99 文件，copy-web 将 `login-integrity.js` 明文拷入 `lib/web` 的已知无害副作用）。
+- `lib/web/login.bundle.js` 76.7kb（拆分前 76.4kb，+0.3kb 为分级逻辑增量）；`NotSupportedError` 分级已 grep 确认入产物。
+
+（来源：事故复盘批次，主 Agent 直接执行。被否决方案：noble ed25519 单路径验签本批实施（独立成批后续做）、headless Chrome 冒烟脚本自动化（暂缓，维持事故报告手工清单）、向验签模块传 i18n 词典（改用 `.code` 错误契约，模块保持无 i18n 依赖）。）
+
 ### 本批次：非 Secure Context 登录参数验签降级（2026-08-26）｜⏳ 未同步
 
 修复浏览器端登录页被锁死 bug：默认远程访问路径是「HTTP + 局域网 IP」（如 `http://192.168.31.156:3443`），该源不是 Secure Context，`crypto.subtle` 为 undefined，`verifyLoginParams()` 的 WebCrypto 验签裸调用抛 TypeError 被外层 catch 捕获后误抛 `t.sigFail`（「登录参数校验失败，连接可能被篡改或网络异常，已中止登录。」），登录页稳定锁死。服务端签名本身正确（Node 侧验签通过），问题纯在浏览器端。

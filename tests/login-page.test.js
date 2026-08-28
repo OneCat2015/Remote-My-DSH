@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 const login = await readFile(new URL('src/web/login.js', root), 'utf8');
+const integrity = await readFile(new URL('src/web/login-integrity.js', root), 'utf8');
 const bundle = await readFile(new URL('lib/web/login.bundle.js', root), 'utf8');
 const html = await readFile(new URL('src/web/login.html', root), 'utf8');
 
@@ -67,17 +68,22 @@ test('registration body and frame decode failures remain best-effort after seq b
   assert.match(login, /seqS2cNext: s2cConsumedByReg \? seqS2cNext \+ 1 : seqS2cNext/);
 });
 
-test('non-Secure-Context WebCrypto absence degrades login-param verification silently', () => {
-  // The guard must live in both the source and the built bundle (i.e. the
+test('non-Secure-Context / no-Ed25519 WebCrypto degrades login-param verification silently', () => {
+  // The capability probe and the degrade return live in login-integrity.js
+  // (inlined into the bundle at build time, so the bundle assertion proves the
   // change was actually built, not just edited in src/).
   const probe = 'crypto?.subtle?.importKey';
-  assert.match(login, new RegExp(probe.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(integrity, new RegExp(probe.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(bundle, new RegExp(probe.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  // The degrade path returns the legacy marker plus unavailable, and must not
-  // throw sigFail (which would lock the login page on plain-HTTP origins).
-  assert.match(login, /\{ verified: false, legacy: true, unavailable: true \}/);
+  // An environment limitation (missing subtle, or WebCrypto without the
+  // Ed25519 algorithm) returns the legacy marker plus unavailable and must not
+  // throw (which would lock the login page). The NotSupportedError branch
+  // covers browsers that expose crypto.subtle but ship no Ed25519 support.
+  assert.match(integrity, /\{ verified: false, legacy: true, unavailable: true \}/);
+  assert.match(integrity, /err\.name === 'NotSupportedError'\) return environmentDegrade\(\)/);
   // Caller: HTTP non-Secure-Context degrade must be silent — do not show the
   // "gateway has no signature" notice, which only fits the real no-signature
-  // gateway scenario.
+  // gateway scenario — while genuine tampering still maps to sigFail.
   assert.match(login, /if \(integrity\.legacy && !integrity\.unavailable\) showError\(t\.sigUnavailable\)/);
+  assert.match(login, /err\.code === SIG_TAMPER \? t\.sigFail : t\.errLoadParams/);
 });

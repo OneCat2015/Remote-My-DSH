@@ -55,6 +55,11 @@ import {
 // side must not use it). esbuild de-duplicates this module with the one the
 // core's dynamic import resolves to, so noble is inlined exactly once.
 import { pbkdf2 as pbkdf2Engine } from '../protocol/engines/browser-engine.js';
+// Login-parameter signature verification (canonical params + Ed25519 verify +
+// failure-model classification), extracted so tests can drive it in Node with
+// a controlled globalThis.crypto (tests/login-integrity.test.js). esbuild
+// inlines this module into the login bundle like the imports above.
+import { verifyLoginParams, SIG_TAMPER } from './login-integrity.js';
 
 const SESSION_KEY = 'remote_my_dsh_ks';
 const IDB_NAME = 'remote-my-dsh';
@@ -229,70 +234,6 @@ async function loadFingerprintInfo() {
   }
 }
 
-function canonicalLoginParams(value) {
-  // Must remain byte-for-byte aligned with server/signing-key.ts.
-  return JSON.stringify({
-    v: 1,
-    salt: value.salt,
-    challenge: value.challenge,
-    preSessionId: value.preSessionId,
-    serverPub: value.serverPub,
-    cryptoOff: value.cryptoOff === true,
-    iterations: Number(value.iterations),
-  });
-}
-
-function b64ToBytes(value) {
-  const binary = atob(String(value));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
-async function verifyLoginParams(value) {
-  const complete = typeof value.sig === 'string' && typeof value.sigAlg === 'string' &&
-    typeof value.pubId === 'string';
-  if (!complete) return { verified: false, legacy: true };
-  if (value.sigAlg !== 'ed25519') throw new Error(t.sigFail);
-  // Non-Secure-Context origins (e.g. http://192.168.x.x:3443) have no
-  // crypto.subtle, so WebCrypto verification is impossible here. That is an
-  // environment limitation, NOT tampering: degrade silently to the compatible
-  // login path instead of throwing sigFail and locking the page.
-  if (!crypto?.subtle?.importKey) return { verified: false, legacy: true, unavailable: true };
-  let keyRes;
-  try {
-    keyRes = await fetch('/remote/server-signing-key', { cache: 'no-store' });
-  } catch {
-    return { verified: false, legacy: true };
-  }
-  if (!keyRes.ok) return { verified: false, legacy: true };
-  let keyData;
-  try {
-    keyData = await keyRes.json();
-  } catch {
-    throw new Error(t.sigFail);
-  }
-  if (!keyData || typeof keyData.publicKeyPem !== 'string' || keyData.pubId !== value.pubId) {
-    throw new Error(t.sigFail);
-  }
-  let publicKey;
-  try {
-    const pem = keyData.publicKeyPem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\\s/g, '');
-    publicKey = await crypto.subtle.importKey(
-      'spki', b64ToBytes(pem), { name: 'Ed25519' }, false, ['verify'],
-    );
-    const signature = b64ToBytes(value.sig);
-    const valid = await crypto.subtle.verify(
-      'Ed25519', publicKey, signature, new TextEncoder().encode(canonicalLoginParams(value)),
-    );
-    if (!valid) throw new Error(t.sigFail);
-  } catch (err) {
-    if (err && err.message === t.sigFail) throw err;
-    throw new Error(t.sigFail);
-  }
-  return { verified: true, legacy: false };
-}
-
 // --- IndexedDB (remember-this-device persistent Ks) -------------------------
 function openIdb() {
   return new Promise((resolve, reject) => {
@@ -411,7 +352,7 @@ function loadParams() {
       } catch (err) {
         params = null;
         loadFailed = true;
-        showError(err && err.message === t.sigFail ? t.sigFail : t.errLoadParams);
+        showError(err && err.code === SIG_TAMPER ? t.sigFail : t.errLoadParams);
         setButtonLabel(t.retry, false);
         return;
       }

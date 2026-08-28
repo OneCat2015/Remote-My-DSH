@@ -73,6 +73,16 @@ JSON.stringify({
 
 签名只能保护真实登录页上参数完整性，不能防止整页被替换；页面完整性仍依赖 HTTPS/TLS。
 
+### 3.4 失败分级契约（2026-08-27 修订）
+
+事故复盘（`archive/REMOTE_SIGFAIL_INCIDENT_2026-08-27.md`）后，客户端验签失败改为三分支模型，实现在 `src/web/login-integrity.js`（模块无本地化文案，错误以 `.code` 类型化抛出）：
+
+- **环境不支持**（浏览器能力缺口，绝不阻断登录）：非 Secure Context 源无 `crypto.subtle`、`TextEncoder` 缺失、`importKey` 抛 `NotSupportedError`（浏览器 WebCrypto 无 Ed25519 算法，如 Chromium <137 / Firefox <129 / Safari ≤16）。返回 `{ verified:false, legacy:true, unavailable:true }` 降级走兼容登录路径，`console.info` 留一条诊断。
+- **旧网关兼容**（数据缺失，不阻断）：签名三字段缺失、公钥端点 fetch 失败或非 ok HTTP。
+- **真篡改**（`.code = SIG_TAMPER`，阻断登录）：verify 返回 false、`sigAlg` 非 ed25519、公钥 `pubId` 不匹配、签名 Base64 非法、keyData JSON 解析失败、SPKI 损坏（如 `DataError`）等一切非「可证明环境限制」的失败——fail-closed，攻击者不能靠构造异常把验签打回降级态。
+
+双端 canonical v1 字节对齐由 `tests/integrity.test.js`（服务端）与 `tests/login-integrity.test.js`（客户端）锁定到同一硬编码字面量强制保证。
+
 ## 4. 服务器核对区
 
 页面底部常驻核对区并通过外部 CSS 渲染，异步并行获取：
