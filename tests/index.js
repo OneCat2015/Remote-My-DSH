@@ -47,3 +47,4 @@ import './login-page.test.js';
 import './integrity.test.js';
 import './listener.test.js';
 import './login-integrity.test.js';
+import './remote-settings.test.js';

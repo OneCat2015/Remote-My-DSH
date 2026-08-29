@@ -12,6 +12,29 @@
 
 （来源：用户要求发布 v0.1.2 tag + 正式 GitHub Release。版本号与 tag 变更，不改业务代码。）
 
+### 本批次：远程访问下 DSH 设置页「加载提供方目录失败」变通修复（2026-08-28）｜✅ 已同步
+
+用户实测远程（局域网 IP `192.168.31.156:3443` / IPv6）访问时，设置 → 模型（Models）页报「加载提供方目录失败: settings are unavailable in this browser」。定位为 **DSH 官方 `dsh-client-ui-settings-models`（0.1.1-rc.2）UI 缺陷**而非本插件 bug：DSH 客户端以 `location.hostname` 判定 `isLoopback`，远程浏览器（非 loopback）下 `dsh-client-ui-settings` 把 settings describe mirror 建成 `memory` 持久化（`load()`/`ensure()` 直接跳过、view 恒 undefined、error 恒 null），Models 页在 `view === undefined` 时直接 `throw` 兜底文案；其余设置页（general/plugins/agent-preset）均对该预期内状态做了优雅降级，唯独 Models 页漏了该分支。
+
+#### Added
+
+- **`src/client/remote-settings.ts`**（`promoteRemoteSettings(ctx)`）：变通修复入口。数据面已由现有 `tests/integration/login-dataplane.test.js` 证明能透传 `POST /api/settings.describe`/`settings.mutate`（AEAD fetch-wrapper 包装任意 `/api/*`，rpc-proxy 无方法白名单），且 Models 页写路径直接调 `api.settings.mutate`（无 scope persistence 门控）——唯一瓶颈是 mirror 的 memory 模式。本模块把 `ctx.get('settingsScope').describe()` 返回的 mirror（即 `SettingsDescribeMirror` 实例）在 `persistence === 'memory'` 时提升为 `'host'` 并触发一次 `load()`；settings 插件自身注册的 `settings/document-updated`/`connection/reset → mirror.load()` 订阅随之恢复真实读取。时序双保险：apply 时立即尝试，未就绪则监听 `internal/service` 事件（settingsScope 提供时再试），`done` 标记防重复提升；host 模式（本机 loopback）与无 settings UI 宿主均静默跳过，绝不影响插件启动。
+- **根因修复（2026-08-29 重新部署后仍失败 → 深挖 cordis 源码定位）**：cordis `ctx.get(name, strict=true)` 在服务未提供/提供者 fiber 未激活（`state !== 2`）时**返回 `undefined` 而非抛错**（`_getImpl` 的 `if (strict && impl.fiber.state !== 2) return;`）。原实现把「拿不到 mirror」一律视为「无需处理」——`if (!mirror || ...) { done = true; return; }`，导致在我们插件 apply 时 `settingsScope` 尚未激活的场景下**永久放弃**，`internal/service` 监听形同虚设（`attempt()` 被 `done` 挡住直接 return），promote 从不执行、远程 Models 页依旧报错。修复：**`ctx.get` 返回 undefined（服务未就绪）时不再 `done=true`**，改为继续等待 `internal/service` 事件重试，并补 `console.debug` 诊断（「settingsScope not ready yet — will promote describe mirror on internal/service」）；仅「已取得 mirror 且 `persistence !== 'memory'`（host 模式）」才 `done=true`。
+- **`tests/remote-settings.test.js`**（6 例）：memory→host 提升 + 触发 load、host 模式不动、settingsScope 缺失/describe 缺失静默 no-op、`internal/service` 延迟提供时仍提升、无关 service 事件不触发。**测试 mock 同步修正**：`makeCtx.get` 在未提供时由「抛错」改为「返回 `undefined`」——对齐真实 cordis strict 语义，因为「未就绪→等待重试」契约正是依赖这一区分（原 mock 的抛错假设掩盖了 done=true 永久放弃的 bug）。
+
+#### Changed
+
+- **`src/client/index.ts`**：`apply()` 新增第 4 步调用 `promoteRemoteSettings(ctx)`（防御式：settings 面修复失败绝不影响数据面 wrapper 与其余 UI）。
+- **`tests/index.js`**：补登记 `remote-settings.test.js`。
+
+#### Verification
+
+- `npm test`：**359 pass / 1 skipped（360 用例，22 套件）**（新增 6 例）；`npm run test:protocol`：41/41；`npm run build` + `npm run pack:smoke` 通过。
+- 数据面透传前提由既有 `tests/integration/login-dataplane.test.js`（`/api/settings.describe` 经 AEAD 反代返回 `profile: 'web'`）覆盖，本批未改数据面代码。
+- **浏览器实证（2026-08-29）**：IAB 登录 `127.0.0.1:3443` 后，`POST /api/settings.describe`（RPC envelope `{type:"client-request",rpcId,method,payload}`）经网关 AEAD 反代返回 `ok:true` + 完整 23KB settings 文档（`writable:true, hasDocument:true, namespaces:[...]`）——证明「提升 mirror 为 host → `load()` → describe 拿 view」链路数据前提成立；DSH serve 的 `remote-my-dsh/client.js`（rev `99b96c15d8ce`）确认含全部修复符号（`not ready yet` / `settings describe mirror promoted` / `settingsScope`）。部署重装后 DSH 重启（PID 33524），探活全过（网关 302→/login、login 200、login-params 200、内层 200）。远程真机最终确认留用户。
+
+（来源：用户要求「变通方法 patch」并拍板「让远程也能读写设置」。被否决方案：修改已安装 DSH node_modules 包（升级后失效、不可维护）、模块系统层面拦截官方 models apply（依赖不确定的加载时序）、重写 Models section 覆盖注册（工作量大且脆弱）。注：本修复让远程浏览器恢复 DSH 官方默认禁用的设置读写能力，属用户明确选择的安全边界放宽；本机 loopback 行为零改动。）
+
 ### 本批次：验签失败分级补完 + 测试质量门修复（2026-08-27）｜✅ 已同步
 
 复盘 `c2fdd2d`（非 Secure Context 登录参数验签降级）发现四个缺口并补完：**W1** 失败分级只探测了 `crypto.subtle` 存在性，未分级 Ed25519 算法支持性——Chromium <137 / Firefox <129 / Safari ≤16 的浏览器有 `crypto.subtle` 但不支持 WebCrypto Ed25519，`importKey` 抛 `NotSupportedError` 仍被 catch 改写成「被篡改」锁死登录（同款故障模型活在 HTTPS 主路径）；**W2** 静默降级零诊断输出；**W3** 回归测试仍是静态字符串断言；**W4** 教训未落成工程约束。同时发现并修复 P1 质量门缺陷：`tests/login-page.test.js`（含 sigFail 修复的回归断言）、`tests/integrity.test.js`（签名功能契约）、`tests/listener.test.js` 均未登记进 `tests/index.js`，`npm test`/CI 从未运行过它们。

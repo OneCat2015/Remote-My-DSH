@@ -53,6 +53,7 @@
 - **会话**：默认 `browser+2h` Browser 在线策略——WebSocket 在线期间会话一直有效（连接数驱动，父子会话共享连接计数），最后一条连接关闭后开始保留倒计时，断线 ≤保留时长可 resume；`session` 支持设置面板的简洁时长 `60s`/`30m`/`1h`（0 值按 30s 兜底），旧 `browser+` / `fixed:` 前缀兼容读取并统一为 Browser 在线语义；会话密钥 24h 链式轮换；token 轮换不杀已保持会话（旧 token 登录与 R 刷新凭据失效，保留显式吊销口）。
 - **配置与运行数据**：`crypto: auto` 仅在 `tls: <真实证书路径>` 于网关终结时让位；`allowIps`（IPv4/IPv6 精确地址与 CIDR）与 `knownProxy`（XFF 信任）可配；审计 JSONL 按 10MiB×3 轮转，不记录 token/proof/密文。
 - **UI 与运维**：登录页与设置面板使用 DSH 设计令牌（明暗主题、zh/en 中文兜底）；DSH 设置"远程访问"分区与 `remote-my-dsh` CLI 共用 `gateway.yml`，行为一致。
+- **远程设置可用性（DSH 0.1.1-rc.2 变通）**：远程（非 loopback）浏览器下 DSH 官方设置 UI 把 settings describe mirror 建成 `memory` 持久化，Models 页直接抛「settings are unavailable in this browser」（DSH UI 缺陷，其余设置页优雅降级）；客户端模块 `src/client/remote-settings.ts` 在 mirror 为 memory 模式时将其提升为 `host` 并触发一次真实读取，时序上 apply 立即尝试 + `internal/service` 事件兜底，loopback 与无 settings UI 宿主完全 no-op；设置读写经既有 AEAD 数据面透传，服务端零改动。
 - **安全基线**：登录失败指数退避（上限可配）、会话容量上限（1024 最老淘汰）、静态资产 cookie presence gate、内层 webServer 强制回环绑定（seam-probe fail-loud）；登录参数由 profile 持久化 Ed25519 身份签名，登录页在签名完整且有效时验签，兼容旧网关缺失签名字段的降级路径；登录页可显示 TLS 叶证书 SHA-256 指纹/SAN/签名公钥 ID，指纹异常返回 503，不泄露内部错误；自签 TLS 三件套采用可恢复事务写入，缓存复用会核对链/用途/有效期/SAN/私钥，设置 API CA 下载与证书变更串行化，避免返回与实际监听器不一致的 CA。
 
 完整字段语义见 §5.1；协议细节见 `PLAN.md` §5。
@@ -202,7 +203,7 @@ token 可以被 `remote-my-dsh token` 或 loopback/已认证设置 API 读取，
 
 ## 8. 当前实现状态与本次整理范围
 
-`archive/ACCEPTANCE_STATUS.md` 记录验收事实：真实 DSH rc.6 client module 加载接缝、真实表单登录、首页设置入口、设置状态 API 和 relay TLS termination → gateway → AEAD RPC 端到端均验收通过。自动化测试随批次增长（当前工作树 **324 tests / 323 pass / 1 skipped**，19 套件，2026-08-22 全量跑通；`npm run test:protocol` 41/41），逐批数字见 `CHANGELOG.md`。本节下方为早期批次的整理快照，属历史记录。
+`archive/ACCEPTANCE_STATUS.md` 记录验收事实：真实 DSH rc.6 client module 加载接缝、真实表单登录、首页设置入口、设置状态 API 和 relay TLS termination → gateway → AEAD RPC 端到端均验收通过。自动化测试随批次增长（当前工作树 **360 tests / 359 pass / 1 skipped**，22 套件，2026-08-29 全量跑通；`npm run test:protocol` 41/41），逐批数字见 `CHANGELOG.md`。本节下方为早期批次的整理快照，属历史记录。
 
 本次提交会把原工作区全部未提交内容与本文件、`AGENTS.md` 一并纳入版本控制，范围包括：
 
