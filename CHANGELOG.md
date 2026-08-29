@@ -2,6 +2,17 @@
 
 本项目的所有显著变更都会记录在此文件中。
 
+### 本批次：v0.1.3 发布（2026-08-29）｜⏳ 未同步
+
+#### Changed
+
+- **`package.json`**：版本 `0.1.2` → `0.1.3`。
+- **发布内容**：v0.1.3 聚合 v0.1.2 之后的 2 个提交——远程 Models 设置页 memory mirror 提升变通 + cordis `ctx.get` 未就绪语义修正（`141e26c`）、`mirror.load()` 补 rejection 兜底 + done 守卫双触发回归测试（`ebe418f`）。核心为 **DSH 0.1.1-rc.2 远程设置页适配**：远程（非 loopback）浏览器下 Models 设置页「settings are unavailable」变通修复——官方设置 UI 在远程把 settings describe mirror 建成 memory 持久化（DSH UI 缺陷），本版新增 `src/client/remote-settings.ts` 在 memory 模式时提升为 host 并触发真实读取，loopback 与无设置 UI 宿主完全 no-op，服务端零改动；修复 cordis `ctx.get(strict)` 服务未就绪返回 undefined 时原实现永久放弃的问题。
+- **发布方式**：推送 `v0.1.3` tag 触发 `release.yml`（Trusted Publishing/OIDC）自动 `npm publish --provenance`（进 `latest`）；GitHub Release 由 `gh release create` 正式发布（非 Draft）。
+- **目标版本 DSH**：`0.1.1-rc.2`（本批变通修复针对该版本，本机已升级至 0.1.1-rc.2 实测；运行时 Node `>=20.19.0`、peer cordis `^4.0.1` 不变）。
+
+（来源：用户要求发布 v0.1.3 tag + 正式 GitHub Release，版本号进 `latest`。版本号与 tag 变更为主，聚合上两个业务提交。）
+
 ### 本批次：v0.1.2 发布（2026-08-28）｜⏳ 未同步
 
 #### Changed
