@@ -64,7 +64,11 @@ export function promoteRemoteSettings(ctx) {
     // those load calls real again. Kick one read now so a freshly opened
     // Models page gets its provider directory without waiting for an
     // invalidation.
-    void mirror.load();
+    void mirror.load().catch((error) => {
+      // The load failure is the page's to surface; never let a rejected
+      // mirror load turn into an unhandled promise rejection.
+      console.debug('[remote-my-dsh] settings describe mirror load failed', error);
+    });
     done = true;
     console.debug('[remote-my-dsh] settings describe mirror promoted to host mode (remote access)');
   };

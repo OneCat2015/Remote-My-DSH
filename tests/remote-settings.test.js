@@ -106,4 +106,20 @@ describe('promoteRemoteSettings', () => {
     ctx._fire('internal/service', 'connection');
     assert.equal(mirror.persistence, 'memory');
   });
+
+  test('does not re-promote or re-load when settingsScope fires again after promotion', () => {
+    const mirror = makeMirror('memory');
+    const ctx = makeCtx({ scope: { describe: () => mirror }, provided: false });
+    promoteRemoteSettings(ctx);
+    ctx._setProvided(true);
+    ctx._fire('internal/service', 'settingsScope');
+    assert.equal(mirror.persistence, 'host');
+    assert.deepEqual(mirror.calls, ['load']);
+    // Repeated internal/service (normal in cordis: provided effects, set(),
+    // fiber refresh all emit it) must not trigger a second load.
+    ctx._fire('internal/service', 'settingsScope');
+    ctx._fire('internal/service', 'settingsScope');
+    assert.equal(mirror.persistence, 'host');
+    assert.deepEqual(mirror.calls, ['load']);
+  });
 });

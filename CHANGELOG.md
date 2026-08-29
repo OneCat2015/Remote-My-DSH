@@ -29,7 +29,8 @@
 
 #### Verification
 
-- `npm test`：**359 pass / 1 skipped（360 用例，22 套件）**（新增 6 例）；`npm run test:protocol`：41/41；`npm run build` + `npm run pack:smoke` 通过。
+- `npm test`：**360 pass / 1 skipped（361 用例，22 套件）**（新增 7 例）；`npm run test:protocol`：41/41；`npm run build` + `npm run pack:smoke` 通过。
+- 审查收尾小修（2026-08-29，3 个只读审查 Sub Agent 后）：`remote-settings.ts` 的 `mirror.load()` 补 `.catch(console.debug)`（消除潜在 unhandledrejection，失败由页面自身呈现）；`tests/remote-settings.test.js` 补第 7 例——`internal/service` 对 settingsScope 重复触发时 `done` 守卫不二次 load。三份审查结论：安全影响面**通过**（数据面零扩大、约束逐条合规）；cordis 契约**有保留通过**（`ctx.get` strict 返回 undefined、`internal/service` 事件签名与激活触发链均源码+实跑双验证）；测试质量**有保留通过**（mock 忠实 cordis 语义、Verification 数字与文件事实逐项吻合）。审查 Agent 的 P1 保留项（「已 bind 的 per-namespace scope 写路径仍被 memory 快照拦截」）经补证驳回：Models 页读写全部直连 `connection.api`（`dsh-client-ui-settings-models/lib/client.js` `:541`/`:1108`/`:1444`/`:1709`），零依赖 settingsScope/mirror，`bind()` 派生 scope 仅 general/plugins 等页面使用且本就有优雅降级——本变通对症且有效。
 - 数据面透传前提由既有 `tests/integration/login-dataplane.test.js`（`/api/settings.describe` 经 AEAD 反代返回 `profile: 'web'`）覆盖，本批未改数据面代码。
 - **浏览器实证（2026-08-29）**：IAB 登录 `127.0.0.1:3443` 后，`POST /api/settings.describe`（RPC envelope `{type:"client-request",rpcId,method,payload}`）经网关 AEAD 反代返回 `ok:true` + 完整 23KB settings 文档（`writable:true, hasDocument:true, namespaces:[...]`）——证明「提升 mirror 为 host → `load()` → describe 拿 view」链路数据前提成立；DSH serve 的 `remote-my-dsh/client.js`（rev `99b96c15d8ce`）确认含全部修复符号（`not ready yet` / `settings describe mirror promoted` / `settingsScope`）。部署重装后 DSH 重启（PID 33524），探活全过（网关 302→/login、login 200、login-params 200、内层 200）。远程真机最终确认留用户。
 
