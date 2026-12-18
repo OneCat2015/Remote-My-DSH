@@ -14,11 +14,9 @@
 
 import './protocol.test.js';
 import './engine.test.js';
-import './integrity.test.js';
 import './allowips.test.js';
 import './config.test.js';
 import './loopback.test.js';
-import './listener.test.js';
 import './verifier.test.js';
 import './refresh.test.js';
 import './device-binding.test.js';
@@ -39,8 +37,15 @@ import './package.test.js';
 import './wsutil.test.js';
 import './transport.test.js';
 import './mobile-adapt.test.js';
-import './login-page.test.js';
 import './transport-refresh.test.js';
 import './device-refresh-client.test.js';
 import './session.test.js';
 import './randomuuid-shim.test.js';
+// Registered 2026-08-27: these suites predate this line but were never added
+// here, so `npm test`/CI never ran them (login-page holds the sigFail-degrade
+// regression, integrity holds the login-param signature contract).
+import './login-page.test.js';
+import './integrity.test.js';
+import './listener.test.js';
+import './login-integrity.test.js';
+import './remote-settings.test.js';

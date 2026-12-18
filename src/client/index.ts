@@ -39,6 +39,7 @@ import { installDataPlaneWrapper, hasGatewaySession, whenDataPlaneReady } from '
 import { installMobileAdapt } from './mobile-adapt.js';
 import { detectBrowserLocale } from './i18n.js';
 import { RemoteAccessPanel } from './panel.js';
+import { promoteRemoteSettings } from './remote-settings.js';
 
 const PLUGIN_ID = 'remote-my-dsh';
 
@@ -169,4 +170,13 @@ export function apply(ctx) {
       '[remote-my-dsh] settings slots unavailable on this host — the Remote Access settings panel is not registered (data-plane wrapper is still installed)',
     );
   }
+
+  // 4. Remote-settings mirror promotion (DSH 0.1.1-rc.2 workaround). In
+  //    remote (non-loopback) access the official settings mirror is built in
+  //    memory mode and never reads, so the Models page throws "settings are
+  //    unavailable in this browser". The AEAD data plane already reaches the
+  //    inner webServer, so promoting the mirror to host mode + one read gives
+  //    remote browsers working settings. No-op on loopback hosts (host mode).
+  //    Defensive: never fail the plugin over a settings-surface repair.
+  promoteRemoteSettings(ctx);
 }

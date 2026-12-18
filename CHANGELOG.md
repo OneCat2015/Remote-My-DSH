@@ -2,53 +2,137 @@
 
 本项目的所有显著变更都会记录在此文件中。
 
-### 本批次：登录页防安全键盘（掩码文本框 + 剪贴板粘贴按钮）+ 测试聚合补齐（2026-08-23）｜✅ 已同步
+### 本批次：合并 PR #3——登录页移动端适配（掩码输入框 + 粘贴按钮 + 窄屏指纹块布局）（2026-12-18）｜✅ 已同步
 
 #### Changed
 
-- **`src/web/login.html`**：token 输入框 `type="password"` → `type="text"`（`autocomplete="off"` / `autocapitalize="none"` / `autocorrect="off"`），并新增「粘贴」辅助按钮（`id="paste"`）。根因：手机平台（尤其国产 ROM/浏览器）对密码框强制启用**安全键盘**并禁用剪贴板粘贴，与登录页「粘贴访问令牌」的交互直接冲突。
-- **`src/web/style.css`**：`#token` 视觉掩码 `-webkit-text-security: disc`（Chrome/Safari/Edge 生效，Firefox 桌面显示明文——单用户登录页可接受）；粘贴按钮走 `button.secondary` 挤窄样式。
-- **`src/web/login.js`**：粘贴按钮在点击手势内用 `navigator.clipboard.readText()` 读取剪贴板并填充输入框；`navigator.clipboard` 不存在（非安全上下文）时移除按钮避免死控件；新增 `pasteToken` / `errClipboard` 中英文案。
-- **`tests/login-page.test.js`**：+1 条断言（输入框为 text 非 password、粘贴按钮存在、clipboard 逻辑入 bundle）。
-- **`tests/index.js`**：**聚合补齐**——`login-page.test.js`、`integrity.test.js`、`listener.test.js`、`integration/login-register-seq.test.js` 四个文件此前未在聚合入口中引用。Node 24 下 `node --test tests/` 仅执行 `tests/index.js` 聚合集（见该文件头注释），这 4 个文件**从未在 `npm test` 中运行**（login-page 8 条 + 其余 12 条 = 20 条）；补齐后全量 `npm test` 由 325 升至 **345**（21 套件）。
-- **`AGENTS.md`**：验证入口测试数 325 → 345（21 套件）。
+- **合并 `omitinon/Remote-My-DSH` 分支 `fix/login-mobile-and-https`（@omitinon，PR #3，2026-08-22 提交）**：在 main 已演进到 v0.1.3 的基础上保留仍适用的 UX 修复——`src/web/login.html` token 输入框由 `type="password"` 改为 `type="text"`（`autocomplete="off"` / `autocapitalize="none"` / `autocorrect="off"`）并新增「粘贴」按钮（`id="paste"`）；`src/web/style.css` `#token` 视觉掩码 `-webkit-text-security: disc` + 粘贴按钮样式 + `@media (max-width: 480px)` 下 `.fingerprint` 改为文档流（修复手机窄屏指纹块遮挡登录按钮）与 `safe-area-inset-bottom`；`src/web/login.js` 新增点击手势内 `navigator.clipboard.readText()` 粘贴逻辑与 `pasteToken`/`errClipboard` 中英文案（`navigator.clipboard` 不可用时移除按钮）；`tests/login-page.test.js` 补掩码输入框/粘贴按钮回归断言；`tests/index.js` 补登记 `tests/integration/login-register-seq.test.js`。
+- **冲突取舍**：PR 中「非安全上下文（明文 HTTP）拒绝登录并显示 `httpsRequired`」与「noble Ed25519 回退」部分已被 main 后续 v0.1.2（`c2fdd2d`、`3f3f026`，2026-08-26/27）的失败分级契约取代——环境不支持时静默降级走兼容登录路径，`login-integrity.js` 三分支（环境降级 / 旧网关 / `SIG_TAMPER` fail-closed）保持不变，noble 单路径验签仍留后续独立批次；PR 附带的 `pnpm-lock.yaml` / `pnpm-workspace.yaml` 与 README「非 localhost 明文 HTTP 必失败」文案未合入（与现行降级行为不符）。
 
-（来源：用户反馈"设置复杂密码后手机弹安全键盘、无法复制粘贴"——`type="password"` 触发平台安全键盘；聚合缺口为对比 `node --test tests/` 与单文件运行结果不一致时自查发现（此前 login-page 断言对构建产物有效但对全量计数无贡献）。全量 `npm test` 345 条（21 套件：344 通过 0 失败 1 跳过）+ `npm run build` 通过。Git 提交含 `src/web/login.html`、`src/web/style.css`、`src/web/login.js`、`tests/login-page.test.js`、`tests/index.js`、`AGENTS.md`、`CHANGELOG.md`。）
+#### Verification
 
-### 本批次：登录验签 noble 回退（仅安全上下文内）+ 非安全上下文明确提示（2026-08-23）｜✅ 已同步
+- `npm test`：**365/366**（23 套件，1 skipped，0 fail）；`npm run test:protocol`：41/41；`npm run pack:smoke`：通过。
 
-#### Changed
+（来源：合并外部贡献 PR #3（@omitinon）；按其分支内容适配当前 main 解决冲突，保留作者 Git 提交历史。）
 
-- **`src/protocol/engines/browser-engine.js`**：新增 `ed25519Verify(signature, message, publicKey32)`——基于已有依赖 `@noble/curves/ed25519.js` 的纯 JS Ed25519 验签（与 node WebCrypto 同密钥材料，`tests/engine.test.js` 交叉验证）。
-- **`src/web/login.js`**：`verifyLoginParams` 重构——① **非安全上下文（明文 HTTP 非 localhost）**：`crypto.subtle` 缺失时拒绝继续并显示明确提示 `httpsRequired`（原为误导性的 `sigFail`「登录参数校验失败…已中止登录」），保留防页面级 MITM 取 token 的立场；② **安全上下文但浏览器无原生 Ed25519 WebCrypto**（Safari<17 / Firefox<128 等）：`importKey` 抛 `NotSupportedError` 时回退 noble `ed25519Verify`（raw 32B 公钥 = SPKI DER 尾部 32B），修复老浏览器 HTTPS 登录兼容；③ 顺带修正 PEM 清理正则 `\\s` → `\s`。新增 `httpsRequired` 中英文案（zh/en）。
-- **`tests/engine.test.js`**：新增 1 条——noble `ed25519Verify` 与 node Ed25519 交叉验证（正确签名/篡改签名/异密钥/篡改消息四态，SPKI 尾部 32B 断言）。
-
-（来源：总审查子代理 P1/P2 结论——"明文 HTTP 非 localhost 登录不可用"确为代码级缺陷：`login.js` Ed25519 验签唯一依赖 `crypto.subtle` 且无纯 JS 回退。用户裁决方案 A：回退仅限 HTTPS 安全上下文内，HTTP 下仍拒绝并给出明确指引。全量 `npm test` 325 条（19 套件：324 通过 0 失败 1 跳过）+ `npm run build` 通过。Git 提交含 `src/protocol/engines/browser-engine.js`、`src/web/login.js`、`tests/engine.test.js`、`AGENTS.md`、`CHANGELOG.md`。）
-
-### 本批次：总审查跟进修复（2026-08-23）｜✅ 已同步
+### 本批次：v0.1.3 发布（2026-08-29）｜⏳ 未同步
 
 #### Changed
 
-- **`src/web/style.css`**：移动端 `.fingerprint` 静态化块补 `padding-bottom: max(10px, env(safe-area-inset-bottom))`，避免 iPhone 底部 home 指示区贴近信息块。
-- **`README.md`**：「浏览器端加密依赖 crypto.subtle」措辞精确化为「登录参数 **Ed25519 验签**依赖浏览器安全上下文的 WebCrypto `crypto.subtle`」（中英四处，与 `src/web/login.js` 实际调用点一致）。
-- **`AGENTS.md`**：验证入口测试数 `316/317` → `324`（与实测一致，上批已过期）。
-- **`pnpm-workspace.yaml`**：`allowBuilds.esbuild` 模板占位符 `set this to true or false` → `esbuild: true`。
+- **`package.json`**：版本 `0.1.2` → `0.1.3`。
+- **发布内容**：v0.1.3 聚合 v0.1.2 之后的 2 个提交——远程 Models 设置页 memory mirror 提升变通 + cordis `ctx.get` 未就绪语义修正（`141e26c`）、`mirror.load()` 补 rejection 兜底 + done 守卫双触发回归测试（`ebe418f`）。核心为 **DSH 0.1.1-rc.2 远程设置页适配**：远程（非 loopback）浏览器下 Models 设置页「settings are unavailable」变通修复——官方设置 UI 在远程把 settings describe mirror 建成 memory 持久化（DSH UI 缺陷），本版新增 `src/client/remote-settings.ts` 在 memory 模式时提升为 host 并触发真实读取，loopback 与无设置 UI 宿主完全 no-op，服务端零改动；修复 cordis `ctx.get(strict)` 服务未就绪返回 undefined 时原实现永久放弃的问题。
+- **发布方式**：推送 `v0.1.3` tag 触发 `release.yml`（Trusted Publishing/OIDC）自动 `npm publish --provenance`（进 `latest`）；GitHub Release 由 `gh release create` 正式发布（非 Draft）。
+- **目标版本 DSH**：`0.1.1-rc.2`（本批变通修复针对该版本，本机已升级至 0.1.1-rc.2 实测；运行时 Node `>=20.19.0`、peer cordis `^4.0.1` 不变）。
 
-（来源：总审查子代理对 commit `426b661` 的 P2 跟进项（审查结论：CSS 无回归、文档与测试数字属实、无凭据泄露；核心发现「明文 HTTP 非 localhost 登录不可用」为代码级缺陷——`src/web/login.js` Ed25519 验签依赖 `crypto.subtle` 无纯 JS 回退，noble 回退方案另行决策）。全量 `npm test` 324 条（19 套件：323 通过 0 失败 1 跳过）+ `npm run build` 通过。Git 提交含 `src/web/style.css`、`README.md`、`AGENTS.md`、`CHANGELOG.md`、`pnpm-workspace.yaml`。）
+（来源：用户要求发布 v0.1.3 tag + 正式 GitHub Release，版本号进 `latest`。版本号与 tag 变更为主，聚合上两个业务提交。）
 
-### 本批次：移动端登录页指纹块遮挡修复（2026-08-23）｜✅ 已同步
+### 本批次：v0.1.2 发布（2026-08-28）｜⏳ 未同步
 
 #### Changed
 
-- **`src/web/style.css`**：修复手机窄屏（`@media (max-width: 480px)`）下底部 `position: fixed` 的「连接核对」指纹面板覆盖登录表单（登录按钮被遮挡、无法点击）——手机端改为文档流布局（`.fingerprint { position: static; margin: 12px auto 0; width: min(720px, calc(100% - 24px)); }`），卡片完整可见、页面可滚动。桌面布局不变。
-- **已定位（README 收尾已同步，登录页提示留待后续改码）**：手机/非 localhost 走明文 HTTP 时登录页加密路径依赖安全上下文（`crypto.subtle`），登录必失败并显示误导性的「登录参数校验失败」——正确姿势是强制 TLS（`tls: auto` 或真证书）；本次收尾已在 `README.md` 补「零配置上手」与「重要提示」两处中英说明（非 localhost 必须 HTTPS）。
+- **`package.json` / `package-lock.json`**：版本 `0.1.1` → `0.1.2`（lock 顺带从残留的 `0.1.0` 修正对齐）。
+- **发布内容**：v0.1.2 聚合 v0.1.1 之后的 4 个提交——CI Node 24 发布运行环境（`a47b0cb`）、非 Secure Context 登录参数验签降级（`c2fdd2d`）、登录参数验签失败分级补完 + 测试质量门修复（`3f3f026`）——即 GitHub Release 文案「bug 修复与版本适配」。
+- **发布方式**：推送 `v0.1.2` tag 触发 `release.yml`（Trusted Publishing/OIDC）自动 `npm publish --provenance`；GitHub Release 由 `gh release create` 正式发布（非 Draft）。
 
-（来源：真机（手机 Safari/Chrome 经局域网 IP）复现——登录页指纹块遮挡登录按钮；修复后真机 HTTPS 登录通过。本次从源码重建 `lib/`（`npm run build`）；全量 `npm test` 324 条（19 套件：323 通过 0 失败 1 跳过）+ `npm run pack:smoke` 通过；`tests/` 未改动。收尾同步：README「零配置上手」「重要提示」中英四处 + AGENTS.md 批次索引；Git 提交含 `src/web/style.css`、`README.md`、`CHANGELOG.md`、`AGENTS.md` 与新增锁文件。）
+（来源：用户要求发布 v0.1.2 tag + 正式 GitHub Release。版本号与 tag 变更，不改业务代码。）
+
+### 本批次：远程访问下 DSH 设置页「加载提供方目录失败」变通修复（2026-08-28）｜✅ 已同步
+
+用户实测远程（局域网 IP `192.168.31.156:3443` / IPv6）访问时，设置 → 模型（Models）页报「加载提供方目录失败: settings are unavailable in this browser」。定位为 **DSH 官方 `dsh-client-ui-settings-models`（0.1.1-rc.2）UI 缺陷**而非本插件 bug：DSH 客户端以 `location.hostname` 判定 `isLoopback`，远程浏览器（非 loopback）下 `dsh-client-ui-settings` 把 settings describe mirror 建成 `memory` 持久化（`load()`/`ensure()` 直接跳过、view 恒 undefined、error 恒 null），Models 页在 `view === undefined` 时直接 `throw` 兜底文案；其余设置页（general/plugins/agent-preset）均对该预期内状态做了优雅降级，唯独 Models 页漏了该分支。
+
+#### Added
+
+- **`src/client/remote-settings.ts`**（`promoteRemoteSettings(ctx)`）：变通修复入口。数据面已由现有 `tests/integration/login-dataplane.test.js` 证明能透传 `POST /api/settings.describe`/`settings.mutate`（AEAD fetch-wrapper 包装任意 `/api/*`，rpc-proxy 无方法白名单），且 Models 页写路径直接调 `api.settings.mutate`（无 scope persistence 门控）——唯一瓶颈是 mirror 的 memory 模式。本模块把 `ctx.get('settingsScope').describe()` 返回的 mirror（即 `SettingsDescribeMirror` 实例）在 `persistence === 'memory'` 时提升为 `'host'` 并触发一次 `load()`；settings 插件自身注册的 `settings/document-updated`/`connection/reset → mirror.load()` 订阅随之恢复真实读取。时序双保险：apply 时立即尝试，未就绪则监听 `internal/service` 事件（settingsScope 提供时再试），`done` 标记防重复提升；host 模式（本机 loopback）与无 settings UI 宿主均静默跳过，绝不影响插件启动。
+- **根因修复（2026-08-29 重新部署后仍失败 → 深挖 cordis 源码定位）**：cordis `ctx.get(name, strict=true)` 在服务未提供/提供者 fiber 未激活（`state !== 2`）时**返回 `undefined` 而非抛错**（`_getImpl` 的 `if (strict && impl.fiber.state !== 2) return;`）。原实现把「拿不到 mirror」一律视为「无需处理」——`if (!mirror || ...) { done = true; return; }`，导致在我们插件 apply 时 `settingsScope` 尚未激活的场景下**永久放弃**，`internal/service` 监听形同虚设（`attempt()` 被 `done` 挡住直接 return），promote 从不执行、远程 Models 页依旧报错。修复：**`ctx.get` 返回 undefined（服务未就绪）时不再 `done=true`**，改为继续等待 `internal/service` 事件重试，并补 `console.debug` 诊断（「settingsScope not ready yet — will promote describe mirror on internal/service」）；仅「已取得 mirror 且 `persistence !== 'memory'`（host 模式）」才 `done=true`。
+- **`tests/remote-settings.test.js`**（6 例）：memory→host 提升 + 触发 load、host 模式不动、settingsScope 缺失/describe 缺失静默 no-op、`internal/service` 延迟提供时仍提升、无关 service 事件不触发。**测试 mock 同步修正**：`makeCtx.get` 在未提供时由「抛错」改为「返回 `undefined`」——对齐真实 cordis strict 语义，因为「未就绪→等待重试」契约正是依赖这一区分（原 mock 的抛错假设掩盖了 done=true 永久放弃的 bug）。
+
+#### Changed
+
+- **`src/client/index.ts`**：`apply()` 新增第 4 步调用 `promoteRemoteSettings(ctx)`（防御式：settings 面修复失败绝不影响数据面 wrapper 与其余 UI）。
+- **`tests/index.js`**：补登记 `remote-settings.test.js`。
+
+#### Verification
+
+- `npm test`：**360 pass / 1 skipped（361 用例，22 套件）**（新增 7 例）；`npm run test:protocol`：41/41；`npm run build` + `npm run pack:smoke` 通过。
+- 审查收尾小修（2026-08-29，3 个只读审查 Sub Agent 后）：`remote-settings.ts` 的 `mirror.load()` 补 `.catch(console.debug)`（消除潜在 unhandledrejection，失败由页面自身呈现）；`tests/remote-settings.test.js` 补第 7 例——`internal/service` 对 settingsScope 重复触发时 `done` 守卫不二次 load。三份审查结论：安全影响面**通过**（数据面零扩大、约束逐条合规）；cordis 契约**有保留通过**（`ctx.get` strict 返回 undefined、`internal/service` 事件签名与激活触发链均源码+实跑双验证）；测试质量**有保留通过**（mock 忠实 cordis 语义、Verification 数字与文件事实逐项吻合）。审查 Agent 的 P1 保留项（「已 bind 的 per-namespace scope 写路径仍被 memory 快照拦截」）经补证驳回：Models 页读写全部直连 `connection.api`（`dsh-client-ui-settings-models/lib/client.js` `:541`/`:1108`/`:1444`/`:1709`），零依赖 settingsScope/mirror，`bind()` 派生 scope 仅 general/plugins 等页面使用且本就有优雅降级——本变通对症且有效。
+- 数据面透传前提由既有 `tests/integration/login-dataplane.test.js`（`/api/settings.describe` 经 AEAD 反代返回 `profile: 'web'`）覆盖，本批未改数据面代码。
+- **浏览器实证（2026-08-29）**：IAB 登录 `127.0.0.1:3443` 后，`POST /api/settings.describe`（RPC envelope `{type:"client-request",rpcId,method,payload}`）经网关 AEAD 反代返回 `ok:true` + 完整 23KB settings 文档（`writable:true, hasDocument:true, namespaces:[...]`）——证明「提升 mirror 为 host → `load()` → describe 拿 view」链路数据前提成立；DSH serve 的 `remote-my-dsh/client.js`（rev `99b96c15d8ce`）确认含全部修复符号（`not ready yet` / `settings describe mirror promoted` / `settingsScope`）。部署重装后 DSH 重启（PID 33524），探活全过（网关 302→/login、login 200、login-params 200、内层 200）。远程真机最终确认留用户。
+
+（来源：用户要求「变通方法 patch」并拍板「让远程也能读写设置」。被否决方案：修改已安装 DSH node_modules 包（升级后失效、不可维护）、模块系统层面拦截官方 models apply（依赖不确定的加载时序）、重写 Models section 覆盖注册（工作量大且脆弱）。注：本修复让远程浏览器恢复 DSH 官方默认禁用的设置读写能力，属用户明确选择的安全边界放宽；本机 loopback 行为零改动。）
+
+### 本批次：验签失败分级补完 + 测试质量门修复（2026-08-27）｜✅ 已同步
+
+复盘 `c2fdd2d`（非 Secure Context 登录参数验签降级）发现四个缺口并补完：**W1** 失败分级只探测了 `crypto.subtle` 存在性，未分级 Ed25519 算法支持性——Chromium <137 / Firefox <129 / Safari ≤16 的浏览器有 `crypto.subtle` 但不支持 WebCrypto Ed25519，`importKey` 抛 `NotSupportedError` 仍被 catch 改写成「被篡改」锁死登录（同款故障模型活在 HTTPS 主路径）；**W2** 静默降级零诊断输出；**W3** 回归测试仍是静态字符串断言；**W4** 教训未落成工程约束。同时发现并修复 P1 质量门缺陷：`tests/login-page.test.js`（含 sigFail 修复的回归断言）、`tests/integrity.test.js`（签名功能契约）、`tests/listener.test.js` 均未登记进 `tests/index.js`，`npm test`/CI 从未运行过它们。
+
+#### Added
+
+- **`src/web/login-integrity.js`**：从 `login.js` 原样搬移 `canonicalLoginParams`/`b64ToBytes`/`verifyLoginParams` 并升级失败分级（模块无本地化文案，错误以 `.code` 类型化抛出，i18n 归 `login.js`）。三分支失败模型：
+  - **环境不支持** → `{ verified:false, legacy:true, unavailable:true }` + `console.info('[remote-my-dsh] …')`：探测条件扩为 `!crypto?.subtle?.importKey || typeof TextEncoder === 'undefined'`（W2 诊断日志）；`importKey` 抛 `DOMException NotSupportedError`（浏览器无 Ed25519 算法）同样降级（W1 核心）。
+  - **旧网关兼容** → `{ verified:false, legacy:true }`：签名三字段缺失、公钥端点 fetch 失败/非 ok（语义不变）。
+  - **真篡改** → `throw` 带 `.code = SIG_TAMPER`（`'REMOTE_SIG_TAMPER'`）：verify 返回 false、keyData JSON 解析失败、pubId 不匹配、签名 Base64 非法、sigAlg 非 ed25519、SPKI 损坏（`DataError`）等一切非「可证明环境限制」的失败——fail-closed，攻击者不能靠构造异常把验签打回降级态；`importKey` 成功后的 verify 抛异常也不视为能力缺口（算法支持已被证明）。
+  - canonical 七字段顺序与两处归一（`cryptoOff === true`、`Number(iterations)`）字节级未动，对齐 `signing-key.ts`。
+- **`tests/login-integrity.test.js`**（12 例）：Node 内直跑真实模块的分支矩阵——noble ed25519 固定种子 fixture（SPKI DER 常量前缀 `302a300506032b6570032100` + 32 字节公钥装 PEM，签名模块顶层预计算避开 stub）、stub `globalThis.crypto`/`fetch`/`console.info` 逐分支驱动：正常验签、六字段逐个篡改 SIG_TAMPER、pubId 不匹配/非法 Base64/verify false/DataError/垃圾 PEM/坏 JSON → SIG_TAMPER、缺 subtle/全局无 crypto/NotSupportedError → unavailable+1 条 console.info（W1 回归锁）、三字段缺失/端点失败 → legacy；客户端 `canonicalLoginParams` 输出锁定到硬编码字节字面量。
+
+#### Changed
+
+- **`src/web/login.js`**：删除被搬的三个函数，改 import（esbuild 自动内联进 login bundle，构建脚本零改动）；`loadParams()` catch 错误映射由 `err.message === t.sigFail`（字符串比对）改为 `err.code === SIG_TAMPER`（类型化判定）；`legacy && !unavailable` 静默门控不变。I18N 词典、fingerprint 区块、其余不动。
+- **`tests/index.js`**：补登记 `login-page.test.js` / `integrity.test.js` / `listener.test.js` / `login-integrity.test.js`——前三者创建以来从未进入 `npm test` 与 CI 的执行范围（本次事故的回归断言此前不在质量门内）。
+- **`tests/login-page.test.js`**：验签降级断言目标适配拆分——probe/降级对象/NotSupportedError 分支断言指向 `login-integrity.js` 源与 bundle，静默门控与 `SIG_TAMPER` 映射断言指向 `login.js`。
+- **`tests/integrity.test.js`**：服务端 `canonicalLoginParams` 锁定到与客户端测试相同的字节字面量——双端 canonical 对齐从「注释软约束」变成双向强制断言。
+- **`AGENTS.md`**：关键约束新增「浏览器端代码不得假设 Secure Context」条目（能力探测 + 显式降级 + 双分支；附注历史踩坑 randomUUID、crypto.subtle×2）。
+
+#### 文档
+
+- `archive/REMOTE_SIGFAIL_INCIDENT_2026-08-27.md` §7.1 校注：noble「不新增任何依赖」精确化为「不新增包依赖，但 ed25519 模块当前未内联（现有 bundle 只含 nist/P-256），增量约 +15KB」。
+- `REMOTE_PARAMS_INTEGRITY_PLAN.md` 新增 §3.4「失败分级契约（2026-08-27 修订）」，与 `login-integrity.js` 三分支语义一致。
+- noble 单路径验签口径收敛：不新增包依赖但 bundle 增量约 15KB；HTTP 下安全增益≈0（公钥同通道下载、无 pinning，防不住主动中间人），定位为工程一致性优化，留后续独立批次（本批次保持 WebCrypto 双模式分级）。
+
+#### Verification
+
+- `npm test`：**353 pass / 1 skipped（354 用例，21 套件）**，其中 listener/integrity/login-page 三套件为登记后首次进入全量运行，全部通过。
+- `npm run test:protocol`：41/41；`npm run pack:smoke`：通过（99 文件，copy-web 将 `login-integrity.js` 明文拷入 `lib/web` 的已知无害副作用）。
+- `lib/web/login.bundle.js` 76.7kb（拆分前 76.4kb，+0.3kb 为分级逻辑增量）；`NotSupportedError` 分级已 grep 确认入产物。
+
+（来源：事故复盘批次，主 Agent 直接执行。被否决方案：noble ed25519 单路径验签本批实施（独立成批后续做）、headless Chrome 冒烟脚本自动化（暂缓，维持事故报告手工清单）、向验签模块传 i18n 词典（改用 `.code` 错误契约，模块保持无 i18n 依赖）。）
+
+### 本批次：非 Secure Context 登录参数验签降级（2026-08-26）｜⏳ 未同步
+
+修复浏览器端登录页被锁死 bug：默认远程访问路径是「HTTP + 局域网 IP」（如 `http://192.168.31.156:3443`），该源不是 Secure Context，`crypto.subtle` 为 undefined，`verifyLoginParams()` 的 WebCrypto 验签裸调用抛 TypeError 被外层 catch 捕获后误抛 `t.sigFail`（「登录参数校验失败，连接可能被篡改或网络异常，已中止登录。」），登录页稳定锁死。服务端签名本身正确（Node 侧验签通过），问题纯在浏览器端。
+
+#### Changed
+
+- **`src/web/login.js`**：
+  - `verifyLoginParams()` 在 `sigAlg !== 'ed25519'` 检查之后、`fetch('/remote/server-signing-key')` 之前新增能力探测：`if (!crypto?.subtle?.importKey) return { verified: false, legacy: true, unavailable: true };`——「环境不支持」≠「被篡改」，非 Secure Context 下静默降级走兼容登录路径，不抛 sigFail。WebCrypto 存在且验签结果 false 仍 `throw new Error(t.sigFail)`（真被篡改，语义不变）；complete 判断、sigAlg 检查、fetch 失败、JSON 解析失败等其余路径逻辑保持现状。
+  - `loadParams()` 调用处由 `if (integrity.legacy) showError(t.sigUnavailable);` 改为 `if (integrity.legacy && !integrity.unavailable) showError(t.sigUnavailable);`——HTTP 非 Secure Context 降级**静默**（登录页正常可登录，不弹「当前网关未提供登录参数签名」误导提示）；该提示仅保留给「网关真没签名」的正常场景（HTTPS/其余路径语义不变）。
+  - 未改动任何服务端签名逻辑（`src/server/signing-key.ts`、`src/auth/login.ts`、`src/index.ts` 均未触碰）。
+- **`tests/login-page.test.js`**：新增回归断言「non-Secure-Context WebCrypto absence degrades login-param verification silently」——`src/web/login.js` 与构建产物 `lib/web/login.bundle.js` 均包含 `crypto?.subtle?.importKey` 探测；源文件含 `{ verified: false, legacy: true, unavailable: true }` 降级返回；调用处含 `if (integrity.legacy && !integrity.unavailable) showError(t.sigUnavailable)` 静默门控。
+
+#### Verification
+
+- `npm run build`：通过，重新生成 `lib/web/login.bundle.js`（74.6kb），已含探测与 `legacy&&!r.unavailable&&…sigUnavailable` 门控（grep 实测确认，证明改动已进构建产物）。
+- `npm test`：**324/325**（19 套件，1 skipped）通过；`tests/login-page.test.js` 8/8 通过（含新回归用例）。
+
+（来源：bug fix 派发。根因已用 headless Chrome 实测确认——访问 `http://192.168.31.156:3443/login` 稳定显示 sigFail，`http://127.0.0.1:3443/login`（Secure Context）正常。被否决方案：noble 纯 JS ed25519 浏览器验签（需打入 login bundle、改动面大，留作可选后续）、改动服务端签名逻辑、非 Secure Context 下直接关闭签名校验开关。）
+
+### 本批次：DSH 0.1.1-rc.2 契约审查 + 批次 A 工程修复（2026-08-26）｜⏳ 未同步
+
+#### Added
+
+- **`tests/package.test.js`**：新增「runtime engines, dependencies, and client export shape」元数据断言块——`engines.node === '>=20.19.0'`、`peerDependencies['@deepseek-ai/cordis'] === '^4.0.1'`、dependencies 的 schemastery `^3.18.1` 与 @noble 三件套 `^2.3.0`、`version` 语义化格式、`bin['remote-my-dsh']`、`files` 含 `lib`、`exports['./client']` 的 types/default 双条件。
+
+#### Changed
+
+- **`package.json`**：`engines.node` `>=20` → `>=20.19.0`（与 @noble/ciphers、@noble/curves、@noble/hashes 2.3.0 的 engines 对齐）；`exports["./client"]` 补 `types` 条件 `./lib/client/index.d.ts`（对齐 DSH 生态惯例，如 `@deepseek-ai/dsh-client-runtime` 的 `./client` 即 types+default 双条件），`default` 保持 `./lib/client.js`。
+- **`src/server/seam.ts`**：删除过时硬编码 `export const DSH_VERSION = '0.1.0-rc.6'`（全仓仅此一处、无版本比较逻辑），seam-probe 失败文案改为中性措辞 `incompatible with the installed DSH host (seam-probe: ...)`，避免误导排障。未把版本号改成新基线——DSH 升级（批次 B）由用户执行，本批次只去硬编码。
+- **`.github/workflows/ci.yml`**：源码测试注释由「Node 22.6+ type stripping」精确化为「flag-free 需 22.18+，22.6–22.17 需 `--experimental-strip-types`」，发布运行时声明 `>=20` → `>=20.19.0`。
+
+（来源：DSH 0.1.1-rc.2 契约对齐三角度审查（archive/DSH_RC2_CONTRACT_AUDIT_2026-08-26.md）批次 A——P1 engines 漂移、P2 seam 文案过时与 package.test 盲区、P3 ci 注释与 exports types。审查与修复均为 Sub Agent 派发，主 Agent 复核；未触碰业务逻辑与依赖版本。**基线修正**：审查报告引用的「基线 316/317」为旧值（对应 `046dd688` 之后、早于两个未提交批次），当前 HEAD 真实基线 324/323（1 skipped），本批次后 325/324（1 skipped）。批次 B（DSH 升级部署，live 操作留用户）与批次 C（工程卫生）未实施。）
 
 ### 本批次：v0.1.1 发布（2026-08-22）｜⏳ 未同步
 
 #### Changed
 
+- **`.github/workflows/release.yml`**：Trusted Publishing 发布 runner 的 Node.js `22` → `24`，满足 npm OIDC 发布所需的新版本 Node/npm 运行环境。
 - **`package.json`**：版本 `0.1.0` → `0.1.1`；tag `v0.1` 重命名为 `v0.1.0`（老 tag 规范化为三段式）。
 - **发布内容**：v0.1.1 聚合 v0.1 之后的 4 个代码提交——登录参数 Ed25519 签名 + TLS 叶证书指纹核对（`d62731d`）、TLS 证书事务化写入与自定义链校验 + 低版本 Node 测试兼容（`6dd6625`、`db604f1`）、设置面板「Token 轮换周期」设置项（`318308c`）——即 GitHub Release 文案「一点安全加固，设置页UI小改」。
 - **发布方式**：推送 `v0.1.1` tag 触发 `release.yml`（Trusted Publishing/OIDC）自动 `npm publish --provenance`。

@@ -45,3 +45,18 @@ test('client settings section follows the DSH list-slot label contract', () => {
   assert.doesNotMatch(source, /label:\s*\{\s*zh:/);
   assert.doesNotMatch(source, /locale:\s*'remote-access'/);
 });
+
+test('package metadata: runtime engines, dependencies, and client export shape', () => {
+  const pkg = readPackageJson();
+  assert.equal(pkg.engines?.node, '>=20.19.0');
+  assert.equal(pkg.peerDependencies?.['@deepseek-ai/cordis'], '^4.0.1');
+  assert.equal(pkg.dependencies?.['@deepseek-ai/schemastery'], '^3.18.1');
+  assert.equal(pkg.dependencies?.['@noble/ciphers'], '^2.3.0');
+  assert.equal(pkg.dependencies?.['@noble/curves'], '^2.3.0');
+  assert.equal(pkg.dependencies?.['@noble/hashes'], '^2.3.0');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+/);
+  assert.equal(pkg.bin?.['remote-my-dsh'], './lib/cli/bin.js');
+  assert.ok(pkg.files?.includes('lib'));
+  assert.equal(pkg.exports?.['./client']?.types, './lib/client/index.d.ts');
+  assert.equal(pkg.exports?.['./client']?.default, './lib/client.js');
+});

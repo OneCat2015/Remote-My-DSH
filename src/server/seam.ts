@@ -4,13 +4,11 @@
 // instead of silently degrading.
 import type { Context } from '@deepseek-ai/cordis';
 
-export const DSH_VERSION = '0.1.0-rc.6';
-
 /** Run the seam probe; throws a clear incompatibility error on any failure. */
 export function probeSeam(ctx: Context): void {
   const fail = (reason: string): never => {
     throw new Error(
-      `remote-my-dsh: incompatible with DSH ${DSH_VERSION} (seam-probe: ${reason})`,
+      `remote-my-dsh: incompatible with the installed DSH host (seam-probe: ${reason})`,
     );
   };
   const ws = ctx.webServer;
